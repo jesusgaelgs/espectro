@@ -19,12 +19,12 @@
   [hidden]{display:none!important}
   body{margin:0;min-height:100vh;color:#f2eefa;font:16px/1.5 system-ui,sans-serif;
     background:radial-gradient(60rem 30rem at 15% -5%,#5b14a866,transparent),radial-gradient(50rem 28rem at 95% 0,#c2006a40,transparent),radial-gradient(70rem 30rem at 50% 115%,#ff6a0026,transparent),#0a0710 fixed}
-  main{max-width:1120px;margin:auto;padding:32px 16px}
-  h1{margin:0;font-size:clamp(2.2rem,7vw,3.4rem);text-align:center;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .sub{text-align:center;color:#a99fc0}
-  #drop{display:block;text-align:center;padding:36px 16px;margin:24px 0;border:2px dashed #6b4bb0;border-radius:18px;background:#15101faa;cursor:pointer;transition:.2s}
+  main{max-width:1120px;margin:auto;padding:12px 16px 32px}
+  h1{margin:0;font-size:1.7rem;text-align:center;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #png:disabled,fieldset:disabled{opacity:.45}
+  #drop{display:block;text-align:center;padding:12px 16px;margin:8px 0 14px;border:2px dashed #6b4bb0;border-radius:18px;background:#15101faa;cursor:pointer;transition:.2s}
   #drop:hover,#drop:focus-within,body.over #drop{border-color:#ff0aa8;background:#22143a}
-  #drop b{display:block;font-size:20px}
+  #drop b{font-size:17px}
   #drop input{position:absolute;opacity:0;width:1px;height:1px}
   #v{font-size:20px;font-weight:600;text-align:center}
   #info{text-align:center;color:#a99fc0;font-size:14px;overflow-wrap:anywhere}
@@ -33,7 +33,6 @@
   td{padding:10px 14px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
   td button{background:none;border:0;color:#c9a6ff;cursor:pointer;font:inherit;padding:0;text-align:left;text-decoration:underline}
   .plot{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 20px 60px #0008;text-align:right}
-  .plot:has(#png[hidden]){display:none}
   #c{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
   fieldset{margin:20px 0;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:8px 20px 20px}
   legend{color:#a99fc0;font-size:14px}
@@ -46,14 +45,13 @@
 </style>
 <main>
 <h1>Espectro</h1>
-<p class="sub">¿Tu canción es WAV o FLAC de verdad, o un MP3 disfrazado?</p>
-<label id="drop"><b>Arrastra tus canciones aquí</b>o toca para elegirlas · no se suben a ningún lado<input type="file" id="f" accept="audio/*" multiple></label>
+<label id="drop"><b>Arrastra tus canciones o toca para elegirlas</b> · no se suben a ningún lado<input type="file" id="f" accept="audio/*" multiple></label>
 <table id="list"></table>
 <p id="v"></p>
 <p id="info"></p>
 <div class="plot"><canvas id="c" width="1128" height="540"></canvas>
-<button id="png" hidden>🖼 Guardar imagen</button></div>
-<fieldset id="cut" hidden>
+<button id="png" disabled>🖼 Guardar imagen</button></div>
+<fieldset id="cut" disabled>
   <legend>Cortar (también puedes arrastrar sobre el dibujo)</legend>
   <label>Inicio <input type="range" id="a" min="0" step="any"></label>
   <label>Fin <input type="range" id="b" min="0" step="any"></label>
@@ -347,16 +345,17 @@ function show(file, { audio, rate, head, cols, top, text, mark, warning }) {
   a.max = b.max = audio.duration;
   a.value = 0; b.value = audio.duration;
   range();
-  cut.hidden = png.hidden = false;
+  cut.disabled = png.disabled = false;
   count('analizo');
 }
 
 function clear() {
   stop();
   song = null;
-  cut.hidden = png.hidden = true;
-  info.textContent = '';
-  c.getContext('2d').clearRect(0, 0, c.width, c.height);
+  cut.disabled = png.disabled = true;
+  info.textContent = t.textContent = '';
+  last = empty;
+  paint();
 }
 
 async function open1(file) {
@@ -449,6 +448,11 @@ function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
   for (let db = 0; db >= -120; db -= 20)
     g.fillText(db + ' dB', X + pw + 28, Math.min(ph, Math.max(10, -db / 120 * ph + 4)));
   g.textAlign = 'center';
+  if (!secs) {
+    g.font = '16px system-ui';
+    g.fillText('Aquí verás el espectro de tu canción', X + pw / 2, ph / 2);
+    return;
+  }
   const marks = pw < 600 ? 4 : 10;
   for (let i = 0; i <= marks; i++)
     g.fillText(clock(secs * i / marks), X + pw * i / marks, ph + 18);
@@ -456,12 +460,14 @@ function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
 
 // en pantallas angostas se dibuja más chico para que los números se lean
 const narrow = matchMedia('(max-width: 600px)');
-let last;
+// antes de cargar nada se ve el área vacía, con sus escalas
+const empty = { cols: Array(W).fill(new Float32Array(N / 2).fill(-200)), rate: 44100, secs: 0 };
+let last = empty;
 function paint() {
   draw(c, last, ...(narrow.matches ? [300, 400] : [W, 512]));
   base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
 }
-narrow.onchange = () => { if (song) { paint(); range(); } };
+narrow.onchange = () => { paint(); if (song) range(); };
 
 // contador anónimo: un número al azar por navegador; entrar con /?nocontar excluye este aparato
 const me = (() => {
@@ -473,6 +479,7 @@ const me = (() => {
 })();
 function count(event) { if (me) navigator.sendBeacon(`/c/${event}/${me}`); }
 count('visita');
+paint();
 
 f.onchange = () => { load(f.files); f.value = ''; }; // permite volver a elegir el mismo
 ondragover = e => { e.preventDefault(); document.body.classList.add('over'); };
