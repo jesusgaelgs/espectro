@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const code = page.split('<script>')[1].split('// WAV de 24')[0];
 const wavCode = page.match(/function wav\([\s\S]*?\n}\n/)[0];
-const { noID3, rateOf, analyze, verdict, padded, wav } =
-  new Function(code + wavCode + 'return { noID3, rateOf, analyze, verdict, padded, wav };')();
+const { noID3, rateOf, analyze, verdict, padded, quality, wav } =
+  new Function(code + wavCode + 'return { noID3, rateOf, analyze, verdict, padded, quality, wav };')();
 
 // señal con contenido parejo desde 100 Hz hasta `top`
 function tone(rate, top) {
@@ -45,7 +45,7 @@ assert.ok(verdict(hidden.cutoff, 44100, hidden.cliff).startsWith('🔴'), `acant
 
 // CD subido a 48 kHz: acantilado en 22 kHz
 const up = analyze(tone(48000, 21900), 48000);
-assert.ok(verdict(up.cutoff, 48000, up.cliff).includes('CD inflada'), `${up.cliff}`);
+assert.ok(verdict(up.cutoff, 48000, up.cliff).includes('calidad CD'), `${up.cliff}`);
 assert.ok(verdict(analyze(tone(48000, 23900), 48000).cutoff, 48000).startsWith('🟢'));
 
 // 24 bits que en realidad son 16
@@ -53,5 +53,17 @@ assert.equal(padded([new Float32Array([0, 100 / 32768, -1])], 24), true);
 assert.equal(padded([new Float32Array([0, 100 / 8388608])], 24), false);
 assert.equal(padded([new Float32Array([0, 0.5])], 16), false);
 assert.equal(padded([new Float32Array(4)], 24), false);
+
+// calidad: un seno de 997 Hz a -20 dBFS en dos canales iguales
+const sine = (amp, secs = 6) => Float32Array.from({ length: 48000 * secs }, (_, i) => amp * Math.sin(2 * Math.PI * 997 * i / 48000));
+const q = quality([sine(0.1), sine(0.1)], 48000);
+assert.ok(Math.abs(q.lufs - -20) < 0.2, `LUFS ${q.lufs}`);
+assert.ok(Math.abs(q.truePeak - -20) < 0.2 && q.clips === 0 && q.dr === 0, JSON.stringify(q));
+assert.ok(q.stereo.startsWith('Falso'));
+// saturado: el seno se pasa y se recorta
+const hot = sine(1.5).map(v => Math.max(-1, Math.min(1, v)));
+assert.ok(quality([hot], 48000).clips > 100);
+assert.equal(quality([sine(0.5), sine(0.5).map(v => -v)], 48000).stereo, 'Fuera de fase');
+assert.equal(quality([new Float32Array(48000)], 48000).lufs, null);
 
 console.log('OK');

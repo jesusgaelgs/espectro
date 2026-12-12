@@ -1,27 +1,34 @@
 # Espectro
 
-**¿Tu FLAC es de verdad, o un MP3 disfrazado?**
-
-Analizador de espectro de audio que corre por completo en el navegador: ningún archivo se sube a un servidor.
+**Análisis de calidad de audio en el navegador.** Ningún archivo se sube a un servidor.
 
 **Pruébalo:** https://espectro.tecnosofia.xyz
 
-*In short: a client-side spectrogram web app that flags fake lossless audio (transcoded MP3s and upsampled CDs). No dependencies, no build step.*
+*In short: a client-side audio quality analyzer: spectrogram, spectral cutoff detection, dynamic range, BS.1770 loudness, true peak, clipping and stereo checks. No dependencies, no build step.*
 
-![Un FLAC falso: el espectro se corta en 16 kHz](docs/captura.png)
+![Espectrograma con los agudos cortados en 16.6 kHz](docs/captura.png)
 
 ## Qué hace
 
-- Espectrograma con ejes de tiempo, frecuencia y escala en dB
-- Veredicto automático: completo, dudoso o probablemente comprimido
-- Detecta calidad CD inflada a 48 kHz o a alta resolución
-- Avisa cuando un archivo de 24 bits en realidad solo usa 16
-- Marca con una línea dónde se corta el espectro
+- Espectrograma con ejes, escala en dB, lectura bajo el cursor y zoom a los agudos
+- Indica hasta dónde llegan los agudos y marca el corte, sin dar por hecho el formato de origen
+- Rango dinámico (DR), volumen integrado (LUFS), pico real (dBTP) y saturación
+- Detecta falso estéreo, fase invertida y archivos de 24 bits que solo usan 16
+- Forma de onda, con la saturación en rojo
 - Revisa varios archivos a la vez
-- Recorta un fragmento (arrastrando sobre el dibujo), con fundidos, y lo descarga en WAV de 24 bits
-- Guarda el espectrograma como imagen
+- Recorta un fragmento, con fundidos, y lo descarga en WAV de 24 bits
+- Guarda el análisis como imagen
 
-## Cómo decide
+## Mediciones
+
+| Medida | Método | Comprobación |
+|---|---|---|
+| Volumen | ITU-R BS.1770: filtro K, bloques de 400 ms y puertas | Frente a `ffmpeg ebur128` en 17 archivos: diferencia máxima 0.05 LUFS |
+| Pico real | Sobremuestreo x4 con sinc enventanada | Mismos archivos: diferencia máxima 0.08 dB |
+| Rango dinámico | Como el medidor TT: bloques de 3 s, 20 % más fuerte | Sin medidor de referencia para compararlo |
+| Saturación | 3 o más muestras seguidas en el máximo | Pruebas con señal sintética |
+
+## Cómo detecta el corte
 
 Un MP3 elimina las frecuencias altas. Se calcula una FFT de 4096 puntos en 1000 momentos de la canción, se ignoran los silencios y, para cada frecuencia, se toma el percentil 60 entre todos los canales. Así se mide lo que se sostiene en el tiempo y no los chasquidos que un MP3 muy fuerte mete en los agudos. Luego se buscan dos cosas:
 
@@ -30,11 +37,11 @@ Un MP3 elimina las frecuencias altas. Se calcula una FFT de 4096 puntos en 1000 
 
 | Dónde se corta | Resultado |
 |---|---|
-| antes de 19.5 kHz | 🔴 probablemente comprimido |
-| 19.5 a 21 kHz | 🟡 dudoso |
-| acantilado de 21 a 22.5 kHz en un archivo de 48 kHz o más | 🟡 calidad CD inflada |
-| antes de 26.5 kHz en un archivo de 88.2 kHz o más | 🟡 posible CD inflado |
-| más | 🟢 sin corte típico |
+| antes de 19.5 kHz | 🔴 agudos muy recortados |
+| 19.5 a 21 kHz | 🟡 agudos algo recortados |
+| acantilado de 21 a 22.5 kHz en un archivo de 48 kHz o más | 🟡 espectro de calidad CD |
+| antes de 26.5 kHz en un archivo de 88.2 kHz o más | 🟡 sin contenido de alta resolución |
+| más | 🟢 espectro completo |
 
 ## Resultados de las pruebas
 

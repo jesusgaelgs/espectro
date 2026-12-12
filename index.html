@@ -2,17 +2,17 @@
 <html lang="es">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Espectro: ¿tu FLAC es de verdad?</title>
-<meta name="description" content="Detecta si un FLAC o WAV en realidad es un MP3 disfrazado. Gratis, en tu navegador y sin subir tus canciones.">
+<title>Espectro: análisis de calidad de audio</title>
+<meta name="description" content="Analiza la calidad de tu música: espectro, rango dinámico, volumen, saturación y estéreo. Gratis, en tu navegador y sin subir tus canciones.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://espectro.tecnosofia.xyz/">
-<meta property="og:title" content="Espectro: ¿tu FLAC es de verdad?">
-<meta property="og:description" content="Detecta si un FLAC o WAV en realidad es un MP3 disfrazado. Gratis y sin subir tus canciones.">
+<meta property="og:title" content="Espectro: análisis de calidad de audio">
+<meta property="og:description" content="Espectro, rango dinámico, volumen, saturación y estéreo de tu música. Gratis y sin subir tus canciones.">
 <meta property="og:image" content="https://espectro.tecnosofia.xyz/portada.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="claude:search" content="Espectrograma de audio en el navegador, parecido a Spek. Revisa si un WAV o FLAC parece venir de un MP3, muestra los datos del archivo, permite cortar un pedazo y guardar el audio o la imagen.">
+<meta name="claude:search" content="Analizador de calidad de audio en el navegador: espectrograma, forma de onda, rango dinámico, volumen LUFS, saturación y estéreo. Permite cortar un pedazo y guardar el audio o la imagen.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a100d6'/%3E%3Cpath d='M8 13v6M13 8v16M19 11v10M24 14v4' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   :root{color-scheme:dark;--card:#15101f;--line:#2e2542;--grad:linear-gradient(90deg,#8b3dff,#ff0aa8,#ff7a00)}
@@ -26,30 +26,40 @@
   #drop:hover,#drop:focus-within,body.over #drop{border-color:#ff0aa8;background:#22143a}
   #drop b{font-size:17px}
   #drop input{position:absolute;opacity:0;width:1px;height:1px}
-  #v{font-size:20px;font-weight:600;text-align:center}
+  #v{font-size:clamp(16px,4.2vw,20px);font-weight:600;text-align:center}
   #info{text-align:center;color:#a99fc0;font-size:14px;overflow-wrap:anywhere}
   #v:empty,#info:empty,#msg:empty,#list:empty{display:none}
   #list{width:100%;border-collapse:collapse;background:var(--card);border-radius:14px;overflow:hidden}
   td{padding:10px 14px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
   td button{background:none;border:0;color:#c9a6ff;cursor:pointer;font:inherit;padding:0;text-align:left;text-decoration:underline}
   .plot{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 20px 60px #0008;text-align:right}
-  #c{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+  #c,#w{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+  h1 small{display:block;font-size:14px;font-weight:400;-webkit-text-fill-color:#a99fc0}
+  #readout{margin:6px 0;text-align:center;color:#a99fc0;font-size:14px}
+  #q{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 14px}
+  #q div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+  #q span,#q i{display:block;font-size:12px;color:#a99fc0;font-style:normal;min-height:18px}
+  #q b{font-size:19px;line-height:1.3}
   fieldset{margin:20px 0;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:8px 20px 20px}
   legend{color:#a99fc0;font-size:14px}
   input[type=range]{width:100%;accent-color:#ff0aa8}
   input[type=checkbox]{accent-color:#ff0aa8}
-  #play,#down,#png{font:600 15px system-ui,sans-serif;border:0;border-radius:999px;padding:11px 20px;margin:4px;cursor:pointer;color:#fff;background:#2e2250}
+  #play,#down,#png,#zoom{font:600 15px system-ui,sans-serif;border:0;border-radius:999px;padding:11px 20px;margin:4px;cursor:pointer;color:#fff;background:#2e2250}
   #down{background:var(--grad)}
   button:hover{filter:brightness(1.25)}
   button:disabled{opacity:.4;cursor:default}
 </style>
 <main>
-<h1>Espectro</h1>
+<h1>Espectro <small>análisis de calidad de audio</small></h1>
 <label id="drop"><b>Arrastra tus canciones o toca para elegirlas</b> · no se suben a ningún lado<input type="file" id="f" accept="audio/*" multiple></label>
 <table id="list"></table>
 <p id="v"></p>
 <p id="info"></p>
+<div id="q"></div>
 <div class="plot"><canvas id="c" width="1128" height="540"></canvas>
+<canvas id="w" width="1128" height="90"></canvas>
+<p id="readout">Pasa el cursor o el dedo por el espectro para leer tiempo, frecuencia y nivel.</p>
+<button id="zoom">🔍 Ver solo agudos</button>
 <button id="png" disabled>🖼 Guardar imagen</button></div>
 <fieldset id="cut" disabled>
   <legend>Cortar (también puedes arrastrar sobre el dibujo)</legend>
@@ -151,17 +161,137 @@ function limit(cut, rate, cliff) {
 function verdict(cut, rate, cliff = 0) {
   const top = limit(cut, rate, cliff);
   if (cut === 0) return 'No hay señal que analizar';
-  if (top < 19500) return '🔴 Probablemente viene de un MP3 o similar';
-  if (top < 21000) return '🟡 Dudoso: puede ser un MP3 de buena calidad';
-  if (rate >= 48000 && cliff >= 21000 && cliff < 22500) return '🟡 Parece calidad CD inflada';
-  if (rate >= 88200 && cut < 26500) return '🟡 Alta resolución dudosa: puede ser calidad CD inflada';
-  return '🟢 Se ve completo, no hay corte típico de MP3';
+  if (top < 19500) return '🔴 Agudos muy recortados';
+  if (top < 21000) return '🟡 Agudos algo recortados';
+  if (rate >= 48000 && cliff >= 21000 && cliff < 22500) return '🟡 El espectro es de calidad CD, aunque el archivo sea de más';
+  if (rate >= 88200 && cut < 26500) return '🟡 Sin contenido de alta resolución: el espectro parece de calidad CD';
+  return '🟢 Espectro completo';
 }
 
 // un "24 bits" cuyas muestras caben todas en 16 es un 16 bits rellenado
 function padded(chs, bits) {
   let sound = false;
   return bits >= 24 && chs.every(x => x.every(v => (sound ||= v !== 0, Number.isInteger(v * 32768)))) && sound;
+}
+
+// pico, pico real, saturación, rango dinámico (DR), volumen (LUFS, ITU-R BS.1770) y estéreo
+function quality(chs, rate) {
+  const n = chs[0].length;
+  let peak = 0;
+  for (const x of chs) for (let i = 0; i < n; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
+
+  // saturación: 3 o más muestras seguidas pegadas al máximo
+  let clips = 0;
+  const top = peak * 0.9999;
+  if (peak >= 0.5)
+    for (const x of chs)
+      for (let i = 0, run = 0; i < n; i++) {
+        run = Math.abs(x[i]) >= top ? run + 1 : 0;
+        if (run === 3) clips++;
+      }
+
+  // pico real: se reconstruye la onda entre muestras (x4), solo cerca de las muestras fuertes
+  const sinc = [0.25, 0.5, 0.75].map(p => Array.from({ length: 24 }, (_, j) => {
+    const t = j - 11 - p;
+    return Math.sin(Math.PI * t) / (Math.PI * t) * (0.5 + 0.5 * Math.cos(Math.PI * t / 12));
+  }));
+  let truePeak = peak;
+  const near = peak * 0.5;
+  for (const x of chs)
+    for (let i = 11; i < n - 12; i++) {
+      if (Math.abs(x[i]) < near && Math.abs(x[i + 1]) < near) continue;
+      for (const taps of sinc) {
+        let y = 0;
+        for (let j = 0; j < 24; j++) y += x[i - 11 + j] * taps[j];
+        if (Math.abs(y) > truePeak) truePeak = Math.abs(y);
+      }
+    }
+
+  // DR (como el medidor TT): pico frente al volumen del 20 % más fuerte, en bloques de 3 s
+  const size = Math.round(rate * 3), drs = [];
+  for (const x of chs) {
+    const power = [], peaks = [];
+    for (let start = 0; start < n; start += size) {
+      const end = Math.min(n, start + size);
+      if (start && end - start < size / 2) break;
+      let sum = 0, max = 0;
+      for (let i = start; i < end; i++) { sum += x[i] * x[i]; const v = Math.abs(x[i]); if (v > max) max = v; }
+      power.push(2 * sum / (end - start));
+      peaks.push(max);
+    }
+    power.sort((a, b) => b - a);
+    peaks.sort((a, b) => b - a);
+    const loud = power.slice(0, Math.max(1, Math.floor(power.length * 0.2)));
+    const rms = Math.sqrt(loud.reduce((a, b) => a + b, 0) / loud.length);
+    if (rms > 1e-5) drs.push(20 * Math.log10((peaks[1] || peaks[0]) / rms));
+  }
+  const dr = drs.length ? Math.max(0, Math.round(drs.reduce((a, b) => a + b, 0) / drs.length)) : null;
+
+  return { peak: db(peak), truePeak: db(truePeak), clips, dr, lufs: loudness(chs, rate), stereo: stereo(chs) };
+}
+function db(x) { return x > 0 ? 20 * Math.log10(x) : -Infinity; }
+
+function loudness(chs, rate) {
+  // filtro "K" en dos etapas, calculado para cualquier frecuencia de muestreo
+  const shelf = () => {
+    const K = Math.tan(Math.PI * 1681.974450955533 / rate), Q = 0.7071752369554196;
+    const Vh = 10 ** (3.999843853973347 / 20), Vb = Vh ** 0.4996667741545416, a0 = 1 + K / Q + K * K;
+    return [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0,
+      2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+  };
+  const high = () => {
+    const K = Math.tan(Math.PI * 38.13547087602444 / rate), Q = 0.5003270373238773, a0 = 1 + K / Q + K * K;
+    return [1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+  };
+  const [b0, b1, b2, a1, a2] = shelf(), [c0, c1, c2, d1, d2] = high();
+  const n = chs[0].length, step = Math.round(rate / 10), parts = new Float64Array(Math.floor(n / step));
+  // en 5.1 el subgrave no cuenta y los traseros pesan más
+  const weights = chs.length === 6 ? [1, 1, 1, 0, 1.41, 1.41] : chs.map(() => 1);
+  chs.forEach((x, ch) => {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    for (let i = 0; i < parts.length * step; i++) {
+      const y = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      const z = c0 * y + c1 * y1 + c2 * y2 - d1 * z1 - d2 * z2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = y; z2 = z1; z1 = z;
+      parts[Math.floor(i / step)] += weights[ch] * z * z / step;
+    }
+  });
+  const blocks = [];
+  for (let i = 0; i + 4 <= parts.length; i++) blocks.push((parts[i] + parts[i + 1] + parts[i + 2] + parts[i + 3]) / 4);
+  const lk = z => -0.691 + 10 * Math.log10(z), mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const audible = blocks.filter(z => z > 0 && lk(z) > -70);
+  if (!audible.length) return null;
+  const gate = lk(mean(audible)) - 10;
+  return lk(mean(audible.filter(z => lk(z) > gate)));
+}
+
+function stereo(chs) {
+  if (chs.length === 1) return 'Mono';
+  if (chs.length > 2) return 'Envolvente';
+  const [l, r] = chs;
+  let mid = 0, side = 0, lr = 0, ll = 0, rr = 0, diff = 0;
+  for (let i = 0; i < l.length; i++) {
+    const d = l[i] - r[i];
+    mid += (l[i] + r[i]) ** 2; side += d * d; lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i];
+    if (Math.abs(d) > diff) diff = Math.abs(d);
+  }
+  if (!ll && !rr) return 'Silencio';
+  if (diff <= 2 / 32768) return 'Falso estéreo (mono duplicado)';
+  if (lr / Math.sqrt(ll * rr || 1) < -0.3) return 'Fuera de fase';
+  if (side < mid / 1000) return 'Casi mono';
+  return 'Estéreo';
+}
+
+// lo que se enseña en las tarjetas: [nombre, valor, comentario]
+function cards(q) {
+  const num = (v, unit) => v === null || !isFinite(v) ? '—' : `${v.toFixed(1)} ${unit}`;
+  return [
+    ['Rango dinámico', q.dr === null ? '—' : 'DR' + q.dr, q.dr === null ? '' : q.dr >= 12 ? 'Amplio' : q.dr >= 8 ? 'Medio' : 'Muy comprimido'],
+    ['Volumen', num(q.lufs, 'LUFS'), q.lufs === null ? '' : q.lufs > -9 ? 'Muy fuerte' : q.lufs > -16 ? 'Fuerte' : 'Suave'],
+    ['Pico real', num(q.truePeak, 'dBTP'), !isFinite(q.truePeak) ? '' : q.truePeak > 0 ? 'Se pasa del máximo' : 'Dentro del límite'],
+    ['Saturación', q.clips ? `${q.clips} ${q.clips > 1 ? 'tramos' : 'tramo'}` : 'No se detecta', q.clips ? 'Marcada en rojo en la onda' : ''],
+    ['Estéreo', q.stereo, ''],
+  ];
 }
 
 // WAV de 24 bits: no pierde nada de un original de 16 o 24 bits
@@ -189,11 +319,14 @@ function range() {
   t.textContent = `De ${clock(+a.value)} a ${clock(+b.value)}`;
   play.disabled = down.disabled = +b.value <= +a.value;
   // sombrea lo que queda fuera del corte
-  const g = c.getContext('2d'), pw = c.width - PAD, ph = c.height - 28, x = s => 50 + pw * s / song.duration;
-  g.putImageData(base, 0, 0);
-  g.fillStyle = 'rgba(0,0,0,.6)';
-  g.fillRect(50, 0, x(+a.value) - 50, ph);
-  g.fillRect(x(+b.value), 0, 50 + pw - x(+b.value), ph);
+  const pw = c.width - PAD, x = s => 50 + pw * s / song.duration;
+  for (const [canvas, image, h] of [[c, base, c.height - 28], [w, waveBase, w.height]]) {
+    const g = canvas.getContext('2d');
+    g.putImageData(image, 0, 0);
+    g.fillStyle = 'rgba(0,0,0,.6)';
+    g.fillRect(50, 0, x(+a.value) - 50, h);
+    g.fillRect(x(+b.value), 0, 50 + pw - x(+b.value), h);
+  }
 }
 
 // el pedazo elegido, con fundido de hasta 1 s si se pidió
@@ -262,24 +395,38 @@ fade.onchange = stop;
 
 let from = null;
 const secondsAt = e => {
-  const box = c.getBoundingClientRect();
+  const box = e.currentTarget.getBoundingClientRect();
   const x = (e.clientX - box.left) * c.width / box.width - 50;
   return Math.min(1, Math.max(0, x / (c.width - PAD))) * song.duration;
 };
-c.onpointerdown = e => {
-  if (!song) return;
-  from = secondsAt(e);
-  c.setPointerCapture(e.pointerId);
-};
-c.onpointermove = e => {
-  if (from === null) return;
-  const to = secondsAt(e);
-  if (Math.abs(to - from) < song.duration / 200) return; // un toque no es un corte
-  a.value = Math.min(from, to);
-  b.value = Math.max(from, to);
-  range();
-};
-c.onpointerup = c.onpointercancel = () => from = null;
+function readAt(e) {
+  const box = c.getBoundingClientRect(), pw = c.width - PAD, ph = c.height - 28;
+  const x = (e.clientX - box.left) * c.width / box.width - 50, y = (e.clientY - box.top) * c.height / box.height;
+  if (x < 0 || x >= pw || y < 0 || y >= ph) return;
+  const hz = fmin + (1 - y / ph) * (last.rate / 2 - fmin);
+  const level = last.cols[Math.floor(x * W / pw)][Math.min(N / 2 - 1, Math.floor(hz * N / last.rate))];
+  readout.textContent = `${clock(x / pw * last.secs)} · ${(hz / 1000).toFixed(2)} kHz · ${level.toFixed(0)} dB`;
+}
+
+for (const canvas of [c, w]) {
+  canvas.onpointerdown = e => {
+    if (!song) return;
+    from = secondsAt(e);
+    canvas.setPointerCapture(e.pointerId);
+    if (canvas === c) readAt(e);
+  };
+  canvas.onpointermove = e => {
+    if (!song) return;
+    if (canvas === c) readAt(e);
+    if (from === null) return;
+    const to = secondsAt(e);
+    if (Math.abs(to - from) < song.duration / 200) return; // un toque no es un corte
+    a.value = Math.min(from, to);
+    b.value = Math.max(from, to);
+    range();
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => from = null;
+}
 
 play.onclick = () => {
   if (node) return stop();
@@ -302,18 +449,39 @@ png.onclick = () => {
   count('imagen');
   const out = document.createElement('canvas'), g = out.getContext('2d');
   const plot = document.createElement('canvas'); // tamaño completo y sin la sombra del corte
-  draw(plot, last, W, 512);
+  draw(plot, last, W, 512, fmin);
+  const wave = document.createElement('canvas');
+  drawWave(wave, last.env, W);
   out.width = plot.width;
-  out.height = plot.height + 60;
+  out.height = plot.height + wave.height + 90;
   g.fillStyle = '#15101f';
   g.fillRect(0, 0, out.width, out.height);
-  g.drawImage(plot, 0, 60);
+  g.drawImage(plot, 0, 84);
+  g.drawImage(wave, 0, 84 + plot.height);
   g.fillStyle = '#fff';
   g.font = '16px system-ui';
-  g.fillText(info.textContent, 50, 22);
-  g.fillText(v.textContent, 50, 46);
+  g.fillText(info.textContent, 50, 22, plot.width - 60);
+  g.fillText(v.textContent, 50, 46, plot.width - 60);
+  g.fillText(cards(last.q).map(([k, value]) => `${k}: ${value}`).join('  ·  '), 50, 70, plot.width - 60);
   out.toBlob(blob => save(blob, stem() + ' (espectro).png'));
 };
+
+// mínimo, máximo y saturación por columna, para dibujar la onda
+function envelope(chs) {
+  const n = chs[0].length, lo = new Float32Array(W), hi = new Float32Array(W), clip = new Uint8Array(W);
+  let peak = 0;
+  for (const x of chs) for (let i = 0; i < n; i++) if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]);
+  const top = peak >= 0.5 ? peak * 0.9999 : Infinity;
+  for (const x of chs)
+    for (let i = 0, run = 0; i < n; i++) {
+      const col = Math.floor(i * W / n), v = x[i];
+      if (v < lo[col]) lo[col] = v;
+      if (v > hi[col]) hi[col] = v;
+      run = Math.abs(v) >= top ? run + 1 : 0;
+      if (run >= 3) clip[col] = 1;
+    }
+  return { lo, hi, clip };
+}
 
 async function read(file) {
   const buf = noID3(await file.arrayBuffer()), rate = rateOf(buf), head = infoOf(buf, file.name); // antes de decodificar: eso vacía buf
@@ -330,17 +498,19 @@ async function read(file) {
   const top = limit(first.cutoff, rate, first.cliff);
   let text = verdict(first.cutoff, rate, first.cliff);
   const mark = first.cutoff && !text.startsWith('🟢') ? top : 0; // línea sobre el dibujo
-  const warning = padded(chs, head.bits) ? ` ⚠️ Dice ${head.bits} bits, pero solo usa 16.` : '';
-  return { audio, rate, head, ...first, top, text, mark, warning };
+  const warning = padded(chs, head.bits) ? ` ℹ️ Es de ${head.bits} bits, pero solo usa 16.` : '';
+  return { audio, rate, head, ...first, top, text, mark, warning, q: quality(chs, rate), env: envelope(chs) };
 }
 
-function show(file, { audio, rate, head, cols, top, text, mark, warning }) {
+function show(file, { audio, rate, head, cols, top, text, mark, warning, q, env }) {
   stop();
   song = audio; name = file.name;
-  v.textContent = text + (top ? `. ${mark ? 'Se corta en' : 'Llega hasta'} ${(top / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.') + warning;
+  v.textContent = text + (top ? `. ${mark ? 'Se corta en' : 'Llega hasta'} ${(top / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.')
+    + (mark && top < 21000 ? ' Es común en audio comprimido con pérdida, aunque también puede venir de la grabación.' : '') + warning;
+  showCards(q);
   info.textContent = [name, head.type, rate / 1000 + ' kHz', head.bits && head.bits + ' bits',
     audio.numberOfChannels + (audio.numberOfChannels > 1 ? ' canales' : ' canal'), clock(audio.duration)].filter(Boolean).join(' · ');
-  last = { cols, rate, secs: audio.duration, mark };
+  last = { cols, rate, secs: audio.duration, mark, env, q };
   paint();
   a.max = b.max = audio.duration;
   a.value = 0; b.value = audio.duration;
@@ -356,6 +526,8 @@ function clear() {
   info.textContent = t.textContent = '';
   last = empty;
   paint();
+  showCards();
+  readout.textContent = 'Pasa el cursor o el dedo por el espectro para leer tiempo, frecuencia y nivel.';
 }
 
 async function open1(file) {
@@ -389,7 +561,7 @@ async function load(files) {
     try {
       const r = await read(file);
       if (mine !== turn) return;
-      text = `${r.text} (${(r.top / 1000).toFixed(1)} kHz)${r.warning}`;
+      text = `${r.text} (${(r.top / 1000).toFixed(1)} kHz)${r.q.dr === null ? '' : ' · DR' + r.q.dr}${r.q.lufs === null ? '' : ` · ${r.q.lufs.toFixed(1)} LUFS`}${r.q.clips ? ' · saturada' : ''}${r.warning}`;
       if (!shown) { show(file, r); shown = true; }
     } catch {
       if (mine !== turn) return;
@@ -414,18 +586,19 @@ const color = t => [255 * Math.min(1, t * 2), 255 * Math.max(0, t * 2 - 1), 255 
 
 const PAD = 128; // márgenes para las dos escalas
 // pw × ph es el área del espectrograma; alrededor van las escalas
-function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
+function draw(canvas, { cols, rate, secs, mark }, pw, ph, fmin = 0) {
   canvas.width = pw + PAD;
   canvas.height = ph + 28;
-  const g = canvas.getContext('2d'), X = 50, img = g.createImageData(pw, ph);
+  const g = canvas.getContext('2d'), X = 50, img = g.createImageData(pw, ph), span = rate / 2 - fmin;
+  const yOf = hz => ph - (hz - fmin) / span * ph;
   for (let x = 0; x < pw; x++)
     for (let y = 0; y < ph; y++) {
-      const t = Math.min(1, Math.max(0, (cols[Math.floor(x * W / pw)][Math.floor((ph - 1 - y) * (N / 2) / ph)] + 120) / 120));
+      const t = Math.min(1, Math.max(0, (cols[Math.floor(x * W / pw)][Math.floor((fmin + (ph - 1 - y) / ph * span) * N / rate)] + 120) / 120));
       img.data.set([...color(t), 255], (y * pw + x) * 4);
     }
   g.putImageData(img, X, 0);
-  if (mark) { // dónde se corta
-    const y = ph - 2 * mark / rate * ph;
+  if (mark > fmin) { // dónde se corta
+    const y = yOf(mark);
     g.strokeStyle = g.fillStyle = '#fff';
     g.lineWidth = 1.5;
     g.setLineDash([7, 5]);
@@ -442,8 +615,9 @@ function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
   g.fillStyle = '#fff';
   g.font = '12px system-ui';
   g.textAlign = 'right';
-  for (let khz = 0; khz <= rate / 2000; khz += rate > 48000 ? 8 : 2)
-    g.fillText(khz + ' kHz', X - 4, Math.min(ph, Math.max(10, ph - khz * 2000 / rate * ph + 4)));
+  const every = rate > 48000 ? 8 : 2;
+  for (let khz = Math.ceil(fmin / 1000 / every) * every; khz <= rate / 2000; khz += every)
+    g.fillText(khz + ' kHz', X - 4, Math.min(ph, Math.max(10, yOf(khz * 1000) + 4)));
   g.textAlign = 'left';
   for (let db = 0; db >= -120; db -= 20)
     g.fillText(db + ' dB', X + pw + 28, Math.min(ph, Math.max(10, -db / 120 * ph + 4)));
@@ -462,11 +636,45 @@ function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
 const narrow = matchMedia('(max-width: 600px)');
 // antes de cargar nada se ve el área vacía, con sus escalas
 const empty = { cols: Array(W).fill(new Float32Array(N / 2).fill(-200)), rate: 44100, secs: 0 };
-let last = empty;
-function paint() {
-  draw(c, last, ...(narrow.matches ? [300, 400] : [W, 512]));
-  base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+let last = empty, fmin = 0, waveBase;
+// forma de onda, alineada con el espectrograma; en rojo donde hay saturación
+function drawWave(canvas, env, pw) {
+  canvas.width = pw + PAD;
+  canvas.height = 90;
+  const g = canvas.getContext('2d'), mid = 45;
+  g.fillStyle = '#000';
+  g.fillRect(50, 0, pw, 90);
+  if (!env) return;
+  for (let x = 0; x < pw; x++) {
+    const i = Math.floor(x * W / pw), j = Math.max(i + 1, Math.floor((x + 1) * W / pw));
+    let lo = 0, hi = 0, red = false;
+    for (let k = i; k < j; k++) { lo = Math.min(lo, env.lo[k]); hi = Math.max(hi, env.hi[k]); red ||= env.clip[k]; }
+    g.fillStyle = red ? '#ff3344' : '#b56bff';
+    g.fillRect(50 + x, mid - Math.min(1, hi) * 44, 1, Math.max(1, (Math.min(1, hi) - Math.max(-1, lo)) * 44));
+  }
 }
+function paint() {
+  const [pw, ph] = narrow.matches ? [300, 400] : [W, 512];
+  draw(c, last, pw, ph, fmin);
+  drawWave(w, last.env, pw);
+  base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  waveBase = w.getContext('2d').getImageData(0, 0, w.width, w.height);
+}
+function showCards(q) {
+  const list = q ? cards(q) : ['Rango dinámico', 'Volumen', 'Pico real', 'Saturación', 'Estéreo'].map(k => [k, '—', '']);
+  document.getElementById('q').replaceChildren(...list.map(([name, value, note]) => {
+    const box = document.createElement('div');
+    for (const [tag, text] of [['span', name], ['b', value], ['i', note]])
+      box.appendChild(document.createElement(tag)).textContent = text;
+    return box;
+  }));
+}
+zoom.onclick = () => {
+  fmin = fmin ? 0 : 10000;
+  zoom.textContent = fmin ? '🔍 Ver todo' : '🔍 Ver solo agudos';
+  paint();
+  if (song) range();
+};
 narrow.onchange = () => { paint(); if (song) range(); };
 
 // contador anónimo: un número al azar por navegador; entrar con /?nocontar excluye este aparato
@@ -480,6 +688,7 @@ const me = (() => {
 function count(event) { if (me) navigator.sendBeacon(`/c/${event}/${me}`); }
 count('visita');
 paint();
+showCards();
 
 f.onchange = () => { load(f.files); f.value = ''; }; // permite volver a elegir el mismo
 ondragover = e => { e.preventDefault(); document.body.classList.add('over'); };
