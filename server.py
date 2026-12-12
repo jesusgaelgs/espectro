@@ -52,6 +52,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/':
             with open(HERE + '/index.html', 'rb') as f:
                 return self.send(200, f.read(), html)
+        if path == '/portada.png':  # imagen que aparece al compartir el enlace
+            with open(HERE + '/portada.png', 'rb') as f:
+                return self.send(200, f.read(), [('Content-Type', 'image/png'), ('Cache-Control', 'max-age=86400')])
         if path == '/estadisticas':
             if not os.path.exists(DATA + '/clave.txt'):  # sin contraseña no hay estadísticas
                 return self.send(404)

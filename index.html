@@ -2,7 +2,16 @@
 <html lang="es">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Espectro</title>
+<title>Espectro: ¿tu FLAC es de verdad?</title>
+<meta name="description" content="Detecta si un FLAC o WAV en realidad es un MP3 disfrazado. Gratis, en tu navegador y sin subir tus canciones.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://espectro.tecnosofia.xyz/">
+<meta property="og:title" content="Espectro: ¿tu FLAC es de verdad?">
+<meta property="og:description" content="Detecta si un FLAC o WAV en realidad es un MP3 disfrazado. Gratis y sin subir tus canciones.">
+<meta property="og:image" content="https://espectro.tecnosofia.xyz/portada.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="claude:search" content="Espectrograma de audio en el navegador, parecido a Spek. Revisa si un WAV o FLAC parece venir de un MP3, muestra los datos del archivo, permite cortar un pedazo y guardar el audio o la imagen.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a100d6'/%3E%3Cpath d='M8 13v6M13 8v16M19 11v10M24 14v4' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -42,7 +51,7 @@
 <table id="list"></table>
 <p id="v"></p>
 <p id="info"></p>
-<div class="plot"><canvas id="c" width="1120" height="540"></canvas>
+<div class="plot"><canvas id="c" width="1128" height="540"></canvas>
 <button id="png" hidden>🖼 Guardar imagen</button></div>
 <fieldset id="cut" hidden>
   <legend>Cortar (también puedes arrastrar sobre el dibujo)</legend>
@@ -152,11 +161,11 @@ function range() {
   t.textContent = `De ${clock(+a.value)} a ${clock(+b.value)}`;
   play.disabled = down.disabled = +b.value <= +a.value;
   // sombrea lo que queda fuera del corte
-  const g = c.getContext('2d'), x = s => 50 + W * s / song.duration;
+  const g = c.getContext('2d'), pw = c.width - PAD, ph = c.height - 28, x = s => 50 + pw * s / song.duration;
   g.putImageData(base, 0, 0);
   g.fillStyle = 'rgba(0,0,0,.6)';
-  g.fillRect(50, 0, x(+a.value) - 50, 512);
-  g.fillRect(x(+b.value), 0, 50 + W - x(+b.value), 512);
+  g.fillRect(50, 0, x(+a.value) - 50, ph);
+  g.fillRect(x(+b.value), 0, 50 + pw - x(+b.value), ph);
 }
 
 // el pedazo elegido, con fundido de hasta 1 s si se pidió
@@ -227,7 +236,7 @@ let from = null;
 const secondsAt = e => {
   const box = c.getBoundingClientRect();
   const x = (e.clientX - box.left) * c.width / box.width - 50;
-  return Math.min(1, Math.max(0, x / W)) * song.duration;
+  return Math.min(1, Math.max(0, x / (c.width - PAD))) * song.duration;
 };
 c.onpointerdown = e => {
   if (!song) return;
@@ -264,14 +273,12 @@ down.onclick = () => {
 png.onclick = () => {
   count('imagen');
   const out = document.createElement('canvas'), g = out.getContext('2d');
-  out.width = c.width;
-  out.height = c.height + 60;
+  const plot = document.createElement('canvas'); // tamaño completo y sin la sombra del corte
+  draw(plot, last, W, 512);
+  out.width = plot.width;
+  out.height = plot.height + 60;
   g.fillStyle = '#15101f';
   g.fillRect(0, 0, out.width, out.height);
-  const plot = document.createElement('canvas'); // sin la sombra del corte
-  plot.width = c.width;
-  plot.height = c.height;
-  plot.getContext('2d').putImageData(base, 0, 0);
   g.drawImage(plot, 0, 60);
   g.fillStyle = '#fff';
   g.font = '16px system-ui';
@@ -299,8 +306,8 @@ function show(file, { audio, rate, head, cols, cutoff }) {
   v.textContent = verdict(cutoff, rate) + (cutoff ? `. Llega hasta ${(cutoff / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.');
   info.textContent = [name, head.type, rate / 1000 + ' kHz', head.bits && head.bits + ' bits',
     audio.numberOfChannels + (audio.numberOfChannels > 1 ? ' canales' : ' canal'), clock(audio.duration)].filter(Boolean).join(' · ');
-  draw(cols, rate, audio.duration);
-  base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  last = { cols, rate, secs: audio.duration };
+  paint();
   a.max = b.max = audio.duration;
   a.value = 0; b.value = audio.duration;
   range();
@@ -370,31 +377,44 @@ function infoOf(buf, name) {
 
 const color = t => [255 * Math.min(1, t * 2), 255 * Math.max(0, t * 2 - 1), 255 * Math.max(0, Math.sin(t * Math.PI * 1.5))];
 
-function draw(cols, rate, secs) {
-  const g = c.getContext('2d'), X = 50, H = 512, img = g.createImageData(W, H);
-  for (let x = 0; x < W; x++)
-    for (let y = 0; y < H; y++) {
-      const t = Math.min(1, Math.max(0, (cols[x][Math.floor((H - 1 - y) * (N / 2) / H)] + 120) / 120));
-      img.data.set([...color(t), 255], (y * W + x) * 4);
+const PAD = 128; // márgenes para las dos escalas
+// pw × ph es el área del espectrograma; alrededor van las escalas
+function draw(canvas, { cols, rate, secs }, pw, ph) {
+  canvas.width = pw + PAD;
+  canvas.height = ph + 28;
+  const g = canvas.getContext('2d'), X = 50, img = g.createImageData(pw, ph);
+  for (let x = 0; x < pw; x++)
+    for (let y = 0; y < ph; y++) {
+      const t = Math.min(1, Math.max(0, (cols[Math.floor(x * W / pw)][Math.floor((ph - 1 - y) * (N / 2) / ph)] + 120) / 120));
+      img.data.set([...color(t), 255], (y * pw + x) * 4);
     }
-  g.clearRect(0, 0, c.width, c.height);
   g.putImageData(img, X, 0);
-  for (let y = 0; y < H; y++) { // escala de colores
-    g.fillStyle = `rgb(${color(1 - y / (H - 1))})`;
-    g.fillRect(X + W + 10, y, 14, 1);
+  for (let y = 0; y < ph; y++) { // escala de colores
+    g.fillStyle = `rgb(${color(1 - y / (ph - 1))})`;
+    g.fillRect(X + pw + 10, y, 14, 1);
   }
   g.fillStyle = '#fff';
   g.font = '12px system-ui';
   g.textAlign = 'right';
   for (let khz = 0; khz <= rate / 2000; khz += rate > 48000 ? 8 : 2)
-    g.fillText(khz + ' kHz', X - 4, Math.min(H, Math.max(10, H - khz * 2000 / rate * H + 4)));
+    g.fillText(khz + ' kHz', X - 4, Math.min(ph, Math.max(10, ph - khz * 2000 / rate * ph + 4)));
   g.textAlign = 'left';
   for (let db = 0; db >= -120; db -= 20)
-    g.fillText(db + ' dB', X + W + 28, Math.min(H, Math.max(10, -db / 120 * H + 4)));
+    g.fillText(db + ' dB', X + pw + 28, Math.min(ph, Math.max(10, -db / 120 * ph + 4)));
   g.textAlign = 'center';
-  for (let i = 0; i <= 10; i++)
-    g.fillText(clock(secs * i / 10), X + W * i / 10, H + 18);
+  const marks = pw < 600 ? 4 : 10;
+  for (let i = 0; i <= marks; i++)
+    g.fillText(clock(secs * i / marks), X + pw * i / marks, ph + 18);
 }
+
+// en pantallas angostas se dibuja más chico para que los números se lean
+const narrow = matchMedia('(max-width: 600px)');
+let last;
+function paint() {
+  draw(c, last, ...(narrow.matches ? [300, 400] : [W, 512]));
+  base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+}
+narrow.onchange = () => { if (song) { paint(); range(); } };
 
 // contador anónimo: un número al azar por navegador; entrar con /?nocontar excluye este aparato
 const me = (() => {

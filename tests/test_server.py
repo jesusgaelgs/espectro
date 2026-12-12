@@ -40,6 +40,7 @@ class ServerTest(unittest.TestCase):
     def test_server(self):
         self.assertIn('Espectro', request('/')[1])
         self.assertEqual(request('/server.py')[0], 404)
+        self.assertEqual(request('/portada.png', 'HEAD')[0], 200)
         self.assertEqual(request(f'/c/visita/{ID}', 'POST')[0], 204)
         self.assertEqual(request(f'/c/visita/{ID}', 'POST')[0], 204)
         self.assertEqual(request(f'/c/otro/{ID}', 'POST')[0], 404)
