@@ -14,34 +14,43 @@ Analizador de espectro de audio que corre por completo en el navegador: ningún 
 
 - Espectrograma con ejes de tiempo, frecuencia y escala en dB
 - Veredicto automático: completo, dudoso o probablemente comprimido
-- Detecta calidad CD inflada a alta resolución
+- Detecta calidad CD inflada a 48 kHz o a alta resolución
+- Avisa cuando un archivo de 24 bits en realidad solo usa 16
+- Marca con una línea dónde se corta el espectro
 - Revisa varios archivos a la vez
 - Recorta un fragmento (arrastrando sobre el dibujo), con fundidos, y lo descarga en WAV de 24 bits
 - Guarda el espectrograma como imagen
 
 ## Cómo decide
 
-Un MP3 elimina las frecuencias altas. Se calcula una FFT de 4096 puntos en 1000 momentos de la canción, se ignoran los silencios y, para cada frecuencia, se toma el percentil 60. Así se mide lo que se sostiene en el tiempo y no los chasquidos que un MP3 muy fuerte mete en los agudos.
+Un MP3 elimina las frecuencias altas. Se calcula una FFT de 4096 puntos en 1000 momentos de la canción, se ignoran los silencios y, para cada frecuencia, se toma el percentil 60 entre todos los canales. Así se mide lo que se sostiene en el tiempo y no los chasquidos que un MP3 muy fuerte mete en los agudos. Luego se buscan dos cosas:
 
-| La señal llega hasta | Resultado |
+1. **Hasta dónde hay señal** (por encima de -115 dB).
+2. **Un acantilado:** una caída de 16 dB o más tras la cual ya no se recupera en 2 kHz. Sirve aunque alguien tape el corte con ruido.
+
+| Dónde se corta | Resultado |
 |---|---|
-| menos de 19.5 kHz | 🔴 probablemente comprimido |
+| antes de 19.5 kHz | 🔴 probablemente comprimido |
 | 19.5 a 21 kHz | 🟡 dudoso |
-| menos de 26.5 kHz en un archivo de 88.2 kHz o más | 🟡 posible CD inflado |
+| acantilado de 21 a 22.5 kHz en un archivo de 48 kHz o más | 🟡 calidad CD inflada |
+| antes de 26.5 kHz en un archivo de 88.2 kHz o más | 🟡 posible CD inflado |
 | más | 🟢 sin corte típico |
 
-## Resultados de calibración
+## Resultados de las pruebas
 
-7 grabaciones FLAC de [archive.org](https://archive.org), fragmentos de 30 s, con versiones falsas hechas con FFmpeg:
+Fragmentos de 30 s de grabaciones FLAC de [archive.org](https://archive.org), con falsos hechos con FFmpeg. Idénticos en Chromium y Firefox.
 
 | Muestra | Resultado |
 |---|---|
-| 7 originales | 6 🟢, 1 🟡 (ya venía sin contenido arriba de 20 kHz) |
-| MP3 128 y 192 kbps | 14 de 14 🔴 |
-| MP3 320 kbps | 6 🟡, 1 🔴 |
-| CD subido a 96 kHz | 7 de 7 🟡 |
+| Auténticas (15) | 14 🟢, 1 🔴 (ya venía sin contenido arriba de 17.5 kHz) |
+| MP3 128 y 192 kbps (30) | 30 🔴 |
+| MP3 320 kbps (15) | 10 🟡, 5 🔴 |
+| CD subido a 96 kHz (8) | 8 🟡 |
+| CD subido a 48 kHz con SoXR (8) | 8 🟡 |
+| CD subido a 48 kHz con el conversor básico de FFmpeg (8) | **0 detectados** |
+| MP3 128 con ruido añadido para tapar el corte (15) | **6 detectados** |
 
-**Límites:** el umbral se ajustó con esas mismas muestras, así que no es una medida de precisión independiente. No se ha probado con AAC ni con audio de streaming. Música antigua o muy suave puede dar falsos positivos. El resultado es un indicio, no una prueba.
+**Límites:** los umbrales se eligieron mirando estas mismas muestras, así que no son una medida de precisión independiente. No se ha probado con AAC ni con audio de streaming, y los códecs que conservan todo el espectro no dejan corte que detectar. El resultado es un indicio, no una prueba.
 
 ## Usarlo
 

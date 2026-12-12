@@ -119,21 +119,51 @@ function analyze(x, rate) {
     }
     cols.push(col);
   }
+  return { cols, ...measure(cols, rate) };
+}
+
+// cutoff: la frecuencia más alta con señal. cliff: una caída brusca, aunque arriba quede ruido
+function measure(cols, rate) {
   // Lo que se sostiene, no los picos: un MP3 muy fuerte "chasquea" y ensucia los agudos a ratos.
   // Se ignoran los silencios y en cada frecuencia se toma el percentil 60.
   const loud = cols.filter(col => col.some(db => db > -60)), use = loud.length ? loud : cols;
-  const level = k => use.map(col => col[k]).sort((a, b) => a - b)[Math.floor(use.length * 0.6)];
+  const level = Array.from({ length: N / 2 }, (_, k) => use.map(col => col[k]).sort((a, b) => a - b)[Math.floor(use.length * 0.6)]);
   let top = N / 2 - 1;
-  while (top > 0 && level(top) < -115) top--; // calibrado con 7 grabaciones y sus versiones MP3
-  return { cols, cutoff: top * rate / N };
+  while (top > 0 && level[top] < -115) top--;
+
+  // acantilado: lo de justo abajo supera por 16 dB a TODO lo que hay en los 2 kHz de arriba
+  const bin = hz => Math.round(hz * N / rate);
+  const mean = (from, to) => { let sum = 0; for (let k = from; k <= to; k++) sum += level[k]; return sum / (to - from + 1); };
+  let cliff = 0, best = 16;
+  for (let f = 11000; f <= Math.min(rate / 2 - 800, 26000); f += 50) {
+    let above = -999;
+    for (let k = bin(f + 350); k <= Math.min(N / 2 - 1, bin(f + 2000)); k++)
+      above = Math.max(above, mean(k - 2, Math.min(N / 2 - 1, k + 2)));
+    const drop = mean(bin(f - 700), bin(f - 150)) - above;
+    if (drop >= best) { best = drop; cliff = f; }
+  }
+  return { cutoff: top * rate / N, cliff };
 }
 
-function verdict(cut, rate) {
+// hasta dónde llega de verdad: un acantilado a partir de 21 kHz es normal en un CD, no en 48 kHz o más
+function limit(cut, rate, cliff) {
+  return cliff && (cliff < 21000 || (rate >= 48000 && cliff < 22500)) ? Math.min(cliff, cut) : cut;
+}
+
+function verdict(cut, rate, cliff = 0) {
+  const top = limit(cut, rate, cliff);
   if (cut === 0) return 'No hay señal que analizar';
-  if (cut < 19500) return '🔴 Probablemente viene de un MP3 o similar';
-  if (cut < 21000) return '🟡 Dudoso: puede ser un MP3 de buena calidad';
+  if (top < 19500) return '🔴 Probablemente viene de un MP3 o similar';
+  if (top < 21000) return '🟡 Dudoso: puede ser un MP3 de buena calidad';
+  if (rate >= 48000 && cliff >= 21000 && cliff < 22500) return '🟡 Parece calidad CD inflada';
   if (rate >= 88200 && cut < 26500) return '🟡 Alta resolución dudosa: puede ser calidad CD inflada';
   return '🟢 Se ve completo, no hay corte típico de MP3';
+}
+
+// un "24 bits" cuyas muestras caben todas en 16 es un 16 bits rellenado
+function padded(chs, bits) {
+  let sound = false;
+  return bits >= 24 && chs.every(x => x.every(v => (sound ||= v !== 0, Number.isInteger(v * 32768)))) && sound;
 }
 
 // WAV de 24 bits: no pierde nada de un original de 16 o 24 bits
@@ -291,22 +321,28 @@ async function read(file) {
   const buf = noID3(await file.arrayBuffer()), rate = rateOf(buf), head = infoOf(buf, file.name); // antes de decodificar: eso vacía buf
   const audio = await new OfflineAudioContext(1, 1, rate).decodeAudioData(buf);
   if (!audio.length) throw new Error('el archivo no tiene audio');
-  // cada canal por separado y se queda lo más fuerte (hasta 2)
-  const [first, second] = Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, i) => analyze(audio.getChannelData(i), rate));
-  if (second) {
-    first.cutoff = Math.max(first.cutoff, second.cutoff);
-    first.cols.forEach((col, x) => col.forEach((db, k) => col[k] = Math.max(db, second.cols[x][k])));
+  // cada canal por separado y se queda lo más fuerte (hasta 8, por el sonido envolvente)
+  const chs = Array.from({ length: Math.min(8, audio.numberOfChannels) }, (_, i) => audio.getChannelData(i));
+  const [first, ...rest] = chs.map(x => analyze(x, rate));
+  if (rest.length) {
+    for (const other of rest)
+      first.cols.forEach((col, x) => col.forEach((db, k) => col[k] = Math.max(db, other.cols[x][k])));
+    Object.assign(first, measure(first.cols, rate));
   }
-  return { audio, rate, head, ...first };
+  const top = limit(first.cutoff, rate, first.cliff);
+  let text = verdict(first.cutoff, rate, first.cliff);
+  const mark = first.cutoff && !text.startsWith('🟢') ? top : 0; // línea sobre el dibujo
+  const warning = padded(chs, head.bits) ? ` ⚠️ Dice ${head.bits} bits, pero solo usa 16.` : '';
+  return { audio, rate, head, ...first, top, text, mark, warning };
 }
 
-function show(file, { audio, rate, head, cols, cutoff }) {
+function show(file, { audio, rate, head, cols, top, text, mark, warning }) {
   stop();
   song = audio; name = file.name;
-  v.textContent = verdict(cutoff, rate) + (cutoff ? `. Llega hasta ${(cutoff / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.');
+  v.textContent = text + (top ? `. ${mark ? 'Se corta en' : 'Llega hasta'} ${(top / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.') + warning;
   info.textContent = [name, head.type, rate / 1000 + ' kHz', head.bits && head.bits + ' bits',
     audio.numberOfChannels + (audio.numberOfChannels > 1 ? ' canales' : ' canal'), clock(audio.duration)].filter(Boolean).join(' · ');
-  last = { cols, rate, secs: audio.duration };
+  last = { cols, rate, secs: audio.duration, mark };
   paint();
   a.max = b.max = audio.duration;
   a.value = 0; b.value = audio.duration;
@@ -354,7 +390,7 @@ async function load(files) {
     try {
       const r = await read(file);
       if (mine !== turn) return;
-      text = `${verdict(r.cutoff, r.rate)} (${(r.cutoff / 1000).toFixed(1)} kHz)`;
+      text = `${r.text} (${(r.top / 1000).toFixed(1)} kHz)${r.warning}`;
       if (!shown) { show(file, r); shown = true; }
     } catch {
       if (mine !== turn) return;
@@ -379,7 +415,7 @@ const color = t => [255 * Math.min(1, t * 2), 255 * Math.max(0, t * 2 - 1), 255 
 
 const PAD = 128; // márgenes para las dos escalas
 // pw × ph es el área del espectrograma; alrededor van las escalas
-function draw(canvas, { cols, rate, secs }, pw, ph) {
+function draw(canvas, { cols, rate, secs, mark }, pw, ph) {
   canvas.width = pw + PAD;
   canvas.height = ph + 28;
   const g = canvas.getContext('2d'), X = 50, img = g.createImageData(pw, ph);
@@ -389,6 +425,17 @@ function draw(canvas, { cols, rate, secs }, pw, ph) {
       img.data.set([...color(t), 255], (y * pw + x) * 4);
     }
   g.putImageData(img, X, 0);
+  if (mark) { // dónde se corta
+    const y = ph - 2 * mark / rate * ph;
+    g.strokeStyle = g.fillStyle = '#fff';
+    g.lineWidth = 1.5;
+    g.setLineDash([7, 5]);
+    g.beginPath(); g.moveTo(X, y); g.lineTo(X + pw, y); g.stroke();
+    g.setLineDash([]);
+    g.font = '600 13px system-ui';
+    g.textAlign = 'right';
+    g.fillText(`corte ${(mark / 1000).toFixed(1)} kHz`, X + pw - 6, y < 22 ? y + 16 : y - 6);
+  }
   for (let y = 0; y < ph; y++) { // escala de colores
     g.fillStyle = `rgb(${color(1 - y / (ph - 1))})`;
     g.fillRect(X + pw + 10, y, 14, 1);
