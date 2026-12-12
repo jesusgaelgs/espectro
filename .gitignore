@@ -1,0 +1,7 @@
+__pycache__/
+data/
+clave.txt
+*.db*
+*.wav
+*.flac
+*.mp3

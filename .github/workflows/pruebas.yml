@@ -1,0 +1,11 @@
+name: pruebas
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/analisis.test.mjs
+      - run: python3 tests/test_server.py

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Espectro</title>
+<meta name="claude:search" content="Espectrograma de audio en el navegador, parecido a Spek. Revisa si un WAV o FLAC parece venir de un MP3, muestra los datos del archivo, permite cortar un pedazo y guardar el audio o la imagen.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a100d6'/%3E%3Cpath d='M8 13v6M13 8v16M19 11v10M24 14v4' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{color-scheme:dark;--card:#15101f;--line:#2e2542;--grad:linear-gradient(90deg,#8b3dff,#ff0aa8,#ff7a00)}
+  [hidden]{display:none!important}
+  body{margin:0;min-height:100vh;color:#f2eefa;font:16px/1.5 system-ui,sans-serif;
+    background:radial-gradient(60rem 30rem at 15% -5%,#5b14a866,transparent),radial-gradient(50rem 28rem at 95% 0,#c2006a40,transparent),radial-gradient(70rem 30rem at 50% 115%,#ff6a0026,transparent),#0a0710 fixed}
+  main{max-width:1120px;margin:auto;padding:32px 16px}
+  h1{margin:0;font-size:clamp(2.2rem,7vw,3.4rem);text-align:center;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{text-align:center;color:#a99fc0}
+  #drop{display:block;text-align:center;padding:36px 16px;margin:24px 0;border:2px dashed #6b4bb0;border-radius:18px;background:#15101faa;cursor:pointer;transition:.2s}
+  #drop:hover,#drop:focus-within,body.over #drop{border-color:#ff0aa8;background:#22143a}
+  #drop b{display:block;font-size:20px}
+  #drop input{position:absolute;opacity:0;width:1px;height:1px}
+  #v{font-size:20px;font-weight:600;text-align:center}
+  #info{text-align:center;color:#a99fc0;font-size:14px;overflow-wrap:anywhere}
+  #v:empty,#info:empty,#msg:empty,#list:empty{display:none}
+  #list{width:100%;border-collapse:collapse;background:var(--card);border-radius:14px;overflow:hidden}
+  td{padding:10px 14px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  td button{background:none;border:0;color:#c9a6ff;cursor:pointer;font:inherit;padding:0;text-align:left;text-decoration:underline}
+  .plot{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 20px 60px #0008;text-align:right}
+  .plot:has(#png[hidden]){display:none}
+  #c{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+  fieldset{margin:20px 0;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:8px 20px 20px}
+  legend{color:#a99fc0;font-size:14px}
+  input[type=range]{width:100%;accent-color:#ff0aa8}
+  input[type=checkbox]{accent-color:#ff0aa8}
+  #play,#down,#png{font:600 15px system-ui,sans-serif;border:0;border-radius:999px;padding:11px 20px;margin:4px;cursor:pointer;color:#fff;background:#2e2250}
+  #down{background:var(--grad)}
+  button:hover{filter:brightness(1.25)}
+  button:disabled{opacity:.4;cursor:default}
+</style>
+<main>
+<h1>Espectro</h1>
+<p class="sub">¿Tu canción es WAV o FLAC de verdad, o un MP3 disfrazado?</p>
+<label id="drop"><b>Arrastra tus canciones aquí</b>o toca para elegirlas · no se suben a ningún lado<input type="file" id="f" accept="audio/*" multiple></label>
+<table id="list"></table>
+<p id="v"></p>
+<p id="info"></p>
+<div class="plot"><canvas id="c" width="1120" height="540"></canvas>
+<button id="png" hidden>🖼 Guardar imagen</button></div>
+<fieldset id="cut" hidden>
+  <legend>Cortar (también puedes arrastrar sobre el dibujo)</legend>
+  <label>Inicio <input type="range" id="a" min="0" step="any"></label>
+  <label>Fin <input type="range" id="b" min="0" step="any"></label>
+  <p id="t"></p>
+  <p><label><input type="checkbox" id="fade"> Inicio y final suaves</label></p>
+  <button id="play">▶ Escuchar / parar</button>
+  <button id="down">⬇ Descargar WAV</button>
+</fieldset>
+<p id="msg"></p>
+</main>
+<script>
+const N = 4096, W = 1000;
+
+// decodeAudioData remuestrea: hay que usar la frecuencia real del archivo
+// Firefox no abre un FLAC con etiqueta ID3 delante: se la quitamos
+function noID3(buf) {
+  const d = new DataView(buf);
+  if (buf.byteLength < 14 || d.getUint32(0) >>> 8 !== 0x494433) return buf;
+  const skip = 10 + [6, 7, 8, 9].reduce((n, i) => n << 7 | d.getUint8(i) & 127, 0);
+  return skip + 4 <= buf.byteLength && d.getUint32(skip) === 0x664c6143 ? buf.slice(skip) : buf;
+}
+
+function rateOf(buf) {
+  const d = new DataView(buf), tag = o => String.fromCharCode(...new Uint8Array(buf, o, 4));
+  if (tag(0) === 'fLaC') return d.getUint32(18) >>> 12;
+  if (tag(0) === 'RIFF')
+    for (let o = 12; o + 16 <= d.byteLength; o += 8 + d.getUint32(o + 4, true) + (d.getUint32(o + 4, true) & 1))
+      if (tag(o) === 'fmt ') return d.getUint32(o + 12, true);
+  return 48000; // otros formatos: basta para ver el corte
+}
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1;
+    for (; j & b; b >>= 1) j ^= b;
+    j |= b;
+    if (i < j) [re[i], re[j], im[i], im[j]] = [re[j], re[i], im[j], im[i]];
+  }
+  for (let len = 2; len <= n; len *= 2) {
+    const a = -2 * Math.PI / len;
+    for (let k = 0; k < len / 2; k++) {
+      const c = Math.cos(a * k), s = Math.sin(a * k);
+      for (let i = k; i < n; i += len) {
+        const j = i + len / 2, r = re[j] * c - im[j] * s, t = re[j] * s + im[j] * c;
+        re[j] = re[i] - r; im[j] = im[i] - t; re[i] += r; im[i] += t;
+      }
+    }
+  }
+}
+
+// devuelve W columnas en dB y la frecuencia más alta con señal
+function analyze(x, rate) {
+  const cols = [];
+  for (let c = 0; c < W; c++) {
+    const start = Math.floor(c * Math.max(0, x.length - N) / (W - 1));
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = (x[start + i] || 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    fft(re, im);
+    const col = new Float32Array(N / 2);
+    for (let k = 0; k < N / 2; k++) {
+      col[k] = 20 * Math.log10(Math.hypot(re[k], im[k]) * 4 / N + 1e-10);
+    }
+    cols.push(col);
+  }
+  // Lo que se sostiene, no los picos: un MP3 muy fuerte "chasquea" y ensucia los agudos a ratos.
+  // Se ignoran los silencios y en cada frecuencia se toma el percentil 60.
+  const loud = cols.filter(col => col.some(db => db > -60)), use = loud.length ? loud : cols;
+  const level = k => use.map(col => col[k]).sort((a, b) => a - b)[Math.floor(use.length * 0.6)];
+  let top = N / 2 - 1;
+  while (top > 0 && level(top) < -115) top--; // calibrado con 7 grabaciones y sus versiones MP3
+  return { cols, cutoff: top * rate / N };
+}
+
+function verdict(cut, rate) {
+  if (cut === 0) return 'No hay señal que analizar';
+  if (cut < 19500) return '🔴 Probablemente viene de un MP3 o similar';
+  if (cut < 21000) return '🟡 Dudoso: puede ser un MP3 de buena calidad';
+  if (rate >= 88200 && cut < 26500) return '🟡 Alta resolución dudosa: puede ser calidad CD inflada';
+  return '🟢 Se ve completo, no hay corte típico de MP3';
+}
+
+// WAV de 24 bits: no pierde nada de un original de 16 o 24 bits
+function wav(chs, rate) {
+  const n = chs[0].length, ch = chs.length, size = n * ch * 3, d = new DataView(new ArrayBuffer(44 + size + (size & 1)));
+  const str = (o, s) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); d.setUint32(4, d.byteLength - 8, true); str(8, 'WAVEfmt ');
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, ch, true); d.setUint32(24, rate, true);
+  d.setUint32(28, rate * ch * 3, true); d.setUint16(32, ch * 3, true); d.setUint16(34, 24, true);
+  str(36, 'data'); d.setUint32(40, size, true);
+  let o = 44;
+  for (let i = 0; i < n; i++)
+    for (const x of chs) {
+      const v = Math.max(-8388608, Math.min(8388607, Math.round(x[i] * 8388608)));
+      d.setUint8(o++, v & 255); d.setUint8(o++, (v >> 8) & 255); d.setUint8(o++, (v >> 16) & 255);
+    }
+  return d.buffer;
+}
+
+let song, name, player, node, base, turn = 0;
+const clock = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+function stop() { if (node) node.stop(); node = null; }
+function range() {
+  stop();
+  t.textContent = `De ${clock(+a.value)} a ${clock(+b.value)}`;
+  play.disabled = down.disabled = +b.value <= +a.value;
+  // sombrea lo que queda fuera del corte
+  const g = c.getContext('2d'), x = s => 50 + W * s / song.duration;
+  g.putImageData(base, 0, 0);
+  g.fillStyle = 'rgba(0,0,0,.6)';
+  g.fillRect(50, 0, x(+a.value) - 50, 512);
+  g.fillRect(x(+b.value), 0, 50 + W - x(+b.value), 512);
+}
+
+// el pedazo elegido, con fundido de hasta 1 s si se pidió
+function piece() {
+  const r = song.sampleRate, chs = [];
+  for (let i = 0; i < song.numberOfChannels; i++) {
+    const x = song.getChannelData(i).slice(Math.round(a.value * r), Math.round(b.value * r));
+    if (fade.checked)
+      for (let k = 0, n = Math.min(r, x.length >> 1); k < n; k++) {
+        x[k] *= k / n;
+        x[x.length - 1 - k] *= k / n;
+      }
+    chs.push(x);
+  }
+  return chs;
+}
+
+// zip sin comprimir de un solo archivo
+function zip(filename, data) {
+  let crc = -1;
+  const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  for (const x of data) crc = table[(crc ^ x) & 255] ^ (crc >>> 8);
+  crc = (crc ^ -1) >>> 0;
+  const id = new TextEncoder().encode(filename), n = id.length, size = data.length;
+  const head = new DataView(new ArrayBuffer(30)), dir = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+  // versión, bandera UTF-8, sin compresión, fecha 1980-01-01, crc y tamaños
+  const common = (d, o) => {
+    d.setUint16(o, 20, true); d.setUint16(o + 2, 0x800, true); d.setUint16(o + 8, 33, true);
+    d.setUint32(o + 10, crc, true); d.setUint32(o + 14, size, true); d.setUint32(o + 18, size, true); d.setUint16(o + 22, n, true);
+  };
+  head.setUint32(0, 0x04034b50, true); common(head, 4);
+  dir.setUint32(0, 0x02014b50, true); dir.setUint16(4, 20, true); common(dir, 6);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true);
+  end.setUint32(12, 46 + n, true); end.setUint32(16, 30 + n + size, true);
+  return new Blob([head, id, data, dir, id, end]);
+}
+
+// publicada en claude.ai solo se puede guardar con su función de descargas (y no admite .wav)
+const host = window.claude ? window.claude.use('downloads') : null;
+async function save(blob, filename) {
+  if (window.claude) {
+    const downloads = await host;
+    if (!downloads) return alertText('Aquí no se puede descargar.');
+    if (filename.endsWith('.wav')) {
+      blob = zip(filename, new Uint8Array(await blob.arrayBuffer()));
+      filename = filename.replace(/wav$/, 'zip');
+    }
+    try {
+      await downloads.save({ filename, data: blob });
+    } catch (e) {
+      if (e.code !== 'declined') alertText('No se pudo descargar: ' + e.message);
+    }
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+const alertText = text => msg.textContent = text;
+const stem = () => name.replace(/\.[^.]+$/, '');
+
+a.oninput = b.oninput = range;
+fade.onchange = stop;
+
+let from = null;
+const secondsAt = e => {
+  const box = c.getBoundingClientRect();
+  const x = (e.clientX - box.left) * c.width / box.width - 50;
+  return Math.min(1, Math.max(0, x / W)) * song.duration;
+};
+c.onpointerdown = e => {
+  if (!song) return;
+  from = secondsAt(e);
+  c.setPointerCapture(e.pointerId);
+};
+c.onpointermove = e => {
+  if (from === null) return;
+  const to = secondsAt(e);
+  if (Math.abs(to - from) < song.duration / 200) return; // un toque no es un corte
+  a.value = Math.min(from, to);
+  b.value = Math.max(from, to);
+  range();
+};
+c.onpointerup = c.onpointercancel = () => from = null;
+
+play.onclick = () => {
+  if (node) return stop();
+  player ||= new AudioContext();
+  player.resume();
+  const chs = piece(), buffer = player.createBuffer(chs.length, chs[0].length, song.sampleRate);
+  chs.forEach((x, i) => buffer.copyToChannel(x, i));
+  node = player.createBufferSource();
+  node.buffer = buffer;
+  node.connect(player.destination);
+  node.onended = e => { if (e.target === node) node = null; };
+  node.start();
+};
+down.onclick = () => {
+  count('corte');
+  save(new Blob([wav(piece(), song.sampleRate)], { type: 'audio/wav' }), stem() + ' (corte).wav');
+};
+
+png.onclick = () => {
+  count('imagen');
+  const out = document.createElement('canvas'), g = out.getContext('2d');
+  out.width = c.width;
+  out.height = c.height + 60;
+  g.fillStyle = '#15101f';
+  g.fillRect(0, 0, out.width, out.height);
+  const plot = document.createElement('canvas'); // sin la sombra del corte
+  plot.width = c.width;
+  plot.height = c.height;
+  plot.getContext('2d').putImageData(base, 0, 0);
+  g.drawImage(plot, 0, 60);
+  g.fillStyle = '#fff';
+  g.font = '16px system-ui';
+  g.fillText(info.textContent, 50, 22);
+  g.fillText(v.textContent, 50, 46);
+  out.toBlob(blob => save(blob, stem() + ' (espectro).png'));
+};
+
+async function read(file) {
+  const buf = noID3(await file.arrayBuffer()), rate = rateOf(buf), head = infoOf(buf, file.name); // antes de decodificar: eso vacía buf
+  const audio = await new OfflineAudioContext(1, 1, rate).decodeAudioData(buf);
+  if (!audio.length) throw new Error('el archivo no tiene audio');
+  // cada canal por separado y se queda lo más fuerte (hasta 2)
+  const [first, second] = Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, i) => analyze(audio.getChannelData(i), rate));
+  if (second) {
+    first.cutoff = Math.max(first.cutoff, second.cutoff);
+    first.cols.forEach((col, x) => col.forEach((db, k) => col[k] = Math.max(db, second.cols[x][k])));
+  }
+  return { audio, rate, head, ...first };
+}
+
+function show(file, { audio, rate, head, cols, cutoff }) {
+  stop();
+  song = audio; name = file.name;
+  v.textContent = verdict(cutoff, rate) + (cutoff ? `. Llega hasta ${(cutoff / 1000).toFixed(1)} kHz (archivo de ${rate / 1000} kHz).` : '.');
+  info.textContent = [name, head.type, rate / 1000 + ' kHz', head.bits && head.bits + ' bits',
+    audio.numberOfChannels + (audio.numberOfChannels > 1 ? ' canales' : ' canal'), clock(audio.duration)].filter(Boolean).join(' · ');
+  draw(cols, rate, audio.duration);
+  base = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  a.max = b.max = audio.duration;
+  a.value = 0; b.value = audio.duration;
+  range();
+  cut.hidden = png.hidden = false;
+  count('analizo');
+}
+
+function clear() {
+  stop();
+  song = null;
+  cut.hidden = png.hidden = true;
+  info.textContent = '';
+  c.getContext('2d').clearRect(0, 0, c.width, c.height);
+}
+
+async function open1(file) {
+  const mine = ++turn;
+  clear();
+  v.textContent = 'Analizando…';
+  try {
+    const r = await read(file);
+    if (mine === turn) show(file, r);
+  } catch (e) {
+    if (mine === turn) v.textContent = 'No pude leer ese archivo: ' + e.message;
+  }
+}
+
+// varios archivos: se llena la lista uno por uno y se abre el primero que se pueda
+async function load(files) {
+  files = [...files];
+  if (!files.length) return;
+  list.textContent = '';
+  if (files.length === 1) return open1(files[0]);
+  const mine = ++turn;
+  clear();
+  let shown = false;
+  for (const [i, file] of files.entries()) {
+    v.textContent = `Analizando ${i + 1} de ${files.length}…`;
+    const row = list.insertRow(), link = document.createElement('button');
+    link.textContent = file.name;
+    link.onclick = () => open1(file);
+    row.insertCell().append(link);
+    let text;
+    try {
+      const r = await read(file);
+      if (mine !== turn) return;
+      text = `${verdict(r.cutoff, r.rate)} (${(r.cutoff / 1000).toFixed(1)} kHz)`;
+      if (!shown) { show(file, r); shown = true; }
+    } catch {
+      if (mine !== turn) return;
+      text = '⚠️ No pude leerlo';
+    }
+    row.insertCell().textContent = text;
+  }
+  if (!shown) v.textContent = 'No pude leer ninguno.';
+}
+
+// datos de la cabecera; en otros formatos solo se sabe el tipo
+function infoOf(buf, name) {
+  const d = new DataView(buf), tag = o => String.fromCharCode(...new Uint8Array(buf, o, 4));
+  if (tag(0) === 'fLaC') return { type: 'FLAC', bits: ((d.getUint8(20) & 1) << 4 | d.getUint8(21) >> 4) + 1 };
+  if (tag(0) === 'RIFF')
+    for (let o = 12; o + 24 <= d.byteLength; o += 8 + d.getUint32(o + 4, true) + (d.getUint32(o + 4, true) & 1))
+      if (tag(o) === 'fmt ') return { type: 'WAV', bits: d.getUint16(o + 22, true) };
+  return { type: name.split('.').pop().toUpperCase() };
+}
+
+const color = t => [255 * Math.min(1, t * 2), 255 * Math.max(0, t * 2 - 1), 255 * Math.max(0, Math.sin(t * Math.PI * 1.5))];
+
+function draw(cols, rate, secs) {
+  const g = c.getContext('2d'), X = 50, H = 512, img = g.createImageData(W, H);
+  for (let x = 0; x < W; x++)
+    for (let y = 0; y < H; y++) {
+      const t = Math.min(1, Math.max(0, (cols[x][Math.floor((H - 1 - y) * (N / 2) / H)] + 120) / 120));
+      img.data.set([...color(t), 255], (y * W + x) * 4);
+    }
+  g.clearRect(0, 0, c.width, c.height);
+  g.putImageData(img, X, 0);
+  for (let y = 0; y < H; y++) { // escala de colores
+    g.fillStyle = `rgb(${color(1 - y / (H - 1))})`;
+    g.fillRect(X + W + 10, y, 14, 1);
+  }
+  g.fillStyle = '#fff';
+  g.font = '12px system-ui';
+  g.textAlign = 'right';
+  for (let khz = 0; khz <= rate / 2000; khz += rate > 48000 ? 8 : 2)
+    g.fillText(khz + ' kHz', X - 4, Math.min(H, Math.max(10, H - khz * 2000 / rate * H + 4)));
+  g.textAlign = 'left';
+  for (let db = 0; db >= -120; db -= 20)
+    g.fillText(db + ' dB', X + W + 28, Math.min(H, Math.max(10, -db / 120 * H + 4)));
+  g.textAlign = 'center';
+  for (let i = 0; i <= 10; i++)
+    g.fillText(clock(secs * i / 10), X + W * i / 10, H + 18);
+}
+
+// contador anónimo: un número al azar por navegador; entrar con /?nocontar excluye este aparato
+const me = (() => {
+  try {
+    if (location.search === '?nocontar') localStorage.nocontar = 1;
+    if (location.hostname !== 'espectro.tecnosofia.xyz' || localStorage.nocontar) return null;
+    return localStorage.id ||= crypto.randomUUID();
+  } catch { return null; }
+})();
+function count(event) { if (me) navigator.sendBeacon(`/c/${event}/${me}`); }
+count('visita');
+
+f.onchange = () => { load(f.files); f.value = ''; }; // permite volver a elegir el mismo
+ondragover = e => { e.preventDefault(); document.body.classList.add('over'); };
+ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('over'); };
+ondrop = e => { e.preventDefault(); document.body.classList.remove('over'); load(e.dataTransfer.files); };
+</script>
